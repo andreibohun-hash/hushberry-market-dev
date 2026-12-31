@@ -2976,6 +2976,40 @@ article.tracked{box-shadow:inset 0 0 0 2px #466e47,0 2px 5px #5a572620;backgroun
   :where(.farm-dev) #hud .farm-head .return-sign svg{width:18px}
 }
 
+/* The preview has no hit targets. A modal dialog keeps taps, focus and
+   the hardware back key off the paused farm for the entire countdown. */
+#dev-ad{
+  position:fixed;inset:0;width:min(100vw,455px);max-width:100vw;height:100%;max-height:100%;
+  margin:auto;border:0;padding:var(--t) 16px var(--b);outline:none;overflow:hidden;
+  color:var(--parchment);text-align:center;touch-action:none;
+  background:radial-gradient(ellipse at 50% 43%,#295b4d 0%,#133b32 56%,#0d2b25 100%);
+}
+#dev-ad::backdrop{background:var(--desk)}
+#dev-ad[open]{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:26px}
+#dev-ad .dev-reel{width:63px;height:44px;background:var(--honey);border-radius:8px;
+  position:relative;box-shadow:0 3px #a76b32,inset 0 2px #ffe8ac}
+#dev-ad .dev-reel::before{content:"";position:absolute;inset:5px;
+  border-inline:5px dashed #1a4336}
+#dev-ad .dev-reel::after{content:"";position:absolute;top:11px;left:25px;border:11px solid transparent;
+  border-left:17px solid #1a4336}
+#dev-ad h2{font-weight:950;font-size:clamp(23px,6.7vw,29px);letter-spacing:-.6px;margin:0}
+#dev-ad .dev-count{display:grid;place-items:center;position:relative;width:144px;height:144px;
+  background:#143a31;border-radius:50%;border:2px solid #f9cb6e;box-shadow:inset 0 0 0 7px #1c493d,inset 0 0 0 8px #f9cb6e80}
+#dev-ad .dev-count::before,#dev-ad .dev-count::after{content:"";position:absolute;inset:50% -13px auto;
+  height:1px;background:#ffe8ac61}
+#dev-ad .dev-count::after{transform:rotate(90deg)}
+#dev-ad time{position:relative;z-index:1;line-height:1;font-size:86px;font-weight:1000;
+  color:#ffe29a;font-variant-numeric:tabular-nums;text-shadow:0 4px #0f2e23}
+#dev-panel #dev-bonuses button{flex-direction:column;padding:4px 1px;gap:1px;min-width:0;font-size:13px}
+#dev-panel #dev-bonuses [aria-pressed=true]{box-shadow:inset 0 0 0 2px #1d4435,inset 0 0 0 4px var(--honey)}
+#dev-news #dev-headline{flex:1;line-height:1.1;font-size:15px}
+#dev-panel #dev-news [data-dev=news]{background:var(--honey);color:var(--ink);font-weight:950}
+#dev-news #dev-news-note{font-size:13px;line-height:1.2;color:#596949;margin-top:6px}
+@media(max-width:350px){
+  #dev-panel #dev-news button{font-size:13px}
+  #dev-news #dev-headline{font-size:14px}
+}
+
 </style>
 </head>
 <body>
@@ -3185,13 +3219,26 @@ const FarmHost=(()=>{
   // Ask the native shell once, at a real break after a gesture. A bridge
   // predating this optional synchronous question still accepts the ad call.
   let pauses=0;
+/* WEB_DEV */
+  // Never stand in for a bridge, even one without ads, or for the
+  // standalone fallback supplied by the wrapper. Keep the real receipts,
+  // pause/resume and cooldown paths below for both kinds of video.
+  const webAds=()=>target==='web-dev'&&!sdk&&!window.pfSdk&&window.FarmDevAds?.provider();
+/* END_WEB_DEV */
   function newsReady(requireSignal=false){
+/* WEB_DEV */
+    if(webAds())return !busy&&!paused;
+/* END_WEB_DEV */
     if(busy||paused||!sdk?.ads?.interstitial||sdk.platform==='standalone')return false;
     if(typeof sdk.ads.isInterstitialReady!=='function')return !requireSignal;
     try{return sdk.ads.isInterstitialReady('ad_interstitial_news')===true;}
     catch{return false;}
   }
   async function broadcast(){
+/* WEB_DEV */
+    const player=webAds();
+    if(player&&!busy&&!paused)return duringAd(player.interstitial);
+/* END_WEB_DEV */
     if(busy||paused||!sdk?.ads?.interstitial)return false;
     const before=pauses;
     return duringAd(async()=>{
@@ -3215,7 +3262,7 @@ const FarmHost=(()=>{
     // separate receipt, while the native player accepts just one request.
     function issue(item){
       if(!item||!allowed()||flags[flag]===false||busy||paused)return null;
-      const ads=sdk?.ads;
+      const ads=sdk?.ads/* WEB_DEV */||webAds()/* END_WEB_DEV */;
       try{if(!ads?.rewarded||!ads.offerShown||!ready(ads))return null;}catch{return null;}
       const ticket={item,run,claimed:false,shown:false,used:false};
       function show(){
@@ -3330,7 +3377,7 @@ const FarmHost=(()=>{
     orderOffer:orderVideo.issue,purchaseOffer:purchaseVideo.issue,
     prepareSkip:build.prepare,showSkip:build.show,watchSkip:build.watch,
     prepareHarvest:harvest.prepare,showHarvest:harvest.show,watchHarvest:harvest.watch,
-    get hasNews(){return sdk?.platform!=='standalone'&&typeof sdk?.ads?.interstitial==='function';},
+    get hasNews(){return /* WEB_DEV */!!webAds()||/* END_WEB_DEV */sdk?.platform!=='standalone'&&typeof sdk?.ads?.interstitial==='function';},
     get busy(){return busy;},get paused(){return paused||holding;},get bonus(){return offer?.amount||0;}};
 })();
 
@@ -83372,6 +83419,137 @@ exports.warnOnce = warnOnce;
 
 </script>
 <script>
+if(FarmHost.debug&&!FarmHost.portable&&!window.pfSdk){
+'use strict';
+// Included only in the standalone web DEV page, before the game config.
+// The game's existing placements own eligibility, pauses and receipts.
+// Nothing here credits money, completes an order or awards a bonus.
+window.FarmDevAds=(()=>{
+  let game,bonus,choice,example;
+  const rewards=new Set(['ad_rewarded_order_double','ad_rewarded_order_skip','ad_rewarded_night_double','ad_rewarded_ripen']);
+  const available=()=>!!game&&!window.pfSdk&&isMarket(game.G);
+  function freezeMarket(values){
+    if(!values.ON)return Object.freeze(values);
+    bonus=values.NEWS_BONUS;
+    return Object.freeze({...values,get NEWS_BONUS(){return bonus;}});
+  }
+  function play(){
+    if(!available()||document.hidden)return false;
+    const farm=game.G,screen=document.createElement('dialog');
+    screen.id='dev-ad';
+    screen.setAttribute('aria-labelledby','dev-ad-title');
+    screen.innerHTML='<div class="dev-reel" aria-hidden="true"></div>'+
+      '<h2 id="dev-ad-title">An ad will play here</h2>'+
+      '<div class="dev-count"><time role="timer" aria-live="polite"></time></div>';
+    const digit=screen.querySelector('time');
+    screen.addEventListener('cancel',e=>e.preventDefault());
+    document.getElementById('frame').append(screen);
+    FarmText.paint(screen);
+    screen.showModal();
+    const ticker=FarmNews.countdown(1000,performance.now(),0);
+    return new Promise(resolve=>{
+      let frame;
+      function visibility(){
+        ticker.suspend(document.hidden,performance.now());
+        if(document.hidden)cancelAnimationFrame(frame);
+        else tick();
+      }
+      function tick(){
+        const n=ticker.read(performance.now());
+        if(!n||!screen.open||!available()||farm!==game.G){
+          const watched=!n&&screen.open&&available()&&farm===game.G;
+          document.removeEventListener('visibilitychange',visibility);
+          screen.close();screen.remove();
+          resolve(watched);
+          return;
+        }
+        if(digit.textContent!==String(n))digit.textContent=String(n);
+        frame=requestAnimationFrame(tick);
+      }
+      document.addEventListener('visibilitychange',visibility);
+      tick();
+    });
+  }
+  const player={
+    interstitial:play,
+    isRewardedReady:id=>available()&&rewards.has(id),
+    offerShown(){},
+    rewarded:id=>rewards.has(id)&&play()
+  };
+  function mount(session,panel,hide,pic){
+    if(!FarmHost.devBuild||FarmHost.portable||window.pfSdk||!isMarket(session.G))return;
+    game=session;
+    const news=game.V.news;
+    const blocked=()=>!available()||FarmHost.busy||FarmHost.paused||news.visible||document.hidden;
+    const button=id=>panel.querySelector('[data-dev="'+id+'"]');
+    const needsHens=()=>bonus&&choice==='eggs'&&!game.G.market.opened.sites.includes('coop');
+    function update(){
+      button('withBonus').setAttribute('aria-pressed',String(bonus));
+      button('adOnly').setAttribute('aria-pressed',String(!bonus));
+      panel.querySelector('#dev-bonuses').hidden=!bonus;
+      for(const id of marketNews)button('bonus-'+id).setAttribute('aria-pressed',String(id===choice));
+      const title=panel.querySelector('#dev-headline');
+      title.textContent=bonus?FarmText.t(news.marketStory(choice)[0]):'';
+      title.hidden=!bonus;
+      const note=panel.querySelector('#dev-news-note');
+      note.textContent=needsHens()?FarmText.t('Try the hens on the separate test farm.'):
+        game.G.news?FarmText.t('This will replace the active bonus.'):'';
+      note.hidden=!note.textContent;
+    }
+    function controls(make){
+      choice??=newsPick(game.G)||marketNews[0];
+      const options=marketNews.map(id=>{
+        const [, ,amount,,item]=news.marketStory(id);
+        return make('bonus-'+id,pic(item,26)+'<b>'+amount+'</b>');
+      }).join('');
+      panel.querySelector('#dev-options section').insertAdjacentHTML('afterend',
+        '<section id="dev-news"><h3>Farm news</h3><div class="dev-row">'+
+        make('withBonus','With bonus')+make('adOnly','Ad only')+'</div>'+
+        '<div class="dev-row" id="dev-bonuses">'+options+'</div>'+
+        '<div class="dev-row"><b id="dev-headline" aria-live="polite"></b>'+make('news','News now')+'</div>'+
+        '<p id="dev-news-note"></p></section>');
+      for(const id of marketNews){
+        const [title,,amount,what]=news.marketStory(id);
+        button('bonus-'+id).setAttribute('aria-label',FarmText.t(title)+' · '+amount+' '+FarmText.t(what));
+      }
+      update();
+    }
+    function handle(id){
+      if(id==='withBonus'||id==='adOnly')bonus=id==='withBonus';
+      else if(id.startsWith('bonus-')&&marketNews.includes(id.slice(6)))choice=id.slice(6);
+      else if(id==='news'){
+        if(blocked())return true;
+        hide();
+        // A fresh yard has no coop. Give the preview its own farm where
+        // every story has work to do and no ready order takes priority.
+        if(needsHens()&&!game.G.unlockAll){
+          example=marketJump(2,{coins:250,stock:{corn:18,carrot:12,wheat:8}});
+          example.unlockAll=true;
+          try{game.unlockAll(true);}finally{example=null;}
+        }else if(needsHens()){
+          // A tester can jump back to order one inside the sandbox.
+          raiseMarket(game.G,'coop',()=>{});
+          game.G.meadow.build.coop.progress=1;
+          game.G.stock.corn+=MARKET.HEN_FEED;
+        }
+        const f=game.G;
+        if(f.news){
+          f.news.until=f.now;
+          advanceNews(f,f.now);
+          settleMarket(f);
+        }
+        news.previewMarket(f,choice);
+        return true;
+      }else return false;
+      update();
+      return true;
+    }
+    return {controls,handle,blocked};
+  }
+  return {freezeMarket,provider:()=>available()?player:null,mount,get example(){return example;}};
+})();
+
+}
 if(FarmHost.debug){
 'use strict';
 // Loaded by web DEV and authorised Proto-vibe DEV only. The two profiles
@@ -83665,6 +83843,9 @@ window.FarmDev=(()=>{
     const button=(act,body,cls='')=>'<button type="button" class="'+cls+'" data-dev="'+act+'">'+body+'</button>';
     const get=key=>panel.querySelector('#dev-'+key);
     const ctrl=id=>panel.querySelector('[data-dev="'+id+'"]');
+/* WEB_DEV */
+    const ads=window.FarmDevAds?.mount(game,panel,()=>hide(),pic);
+/* END_WEB_DEV */
     const showStatus=()=>{
       const f=game.G;
       get('profile').textContent=FarmText.t(f.unlockAll?'Test farm unlocked':'Your farm');
@@ -83675,6 +83856,9 @@ window.FarmDev=(()=>{
     function show(){
       const f=game.G;
       if(panel.open||game.state().gesture||!document.getElementById('overlay').hidden||f.market.away)return;
+/* WEB_DEV */
+      if(ads?.blocked())return;
+/* END_WEB_DEV */
       const options=MARKET_GOODS.map(id=>'<option value="'+id+'">'+FarmText.t(MarketUI.title(id))+'</option>').join('');
       panel.innerHTML='<div class="dev-head"><div><h2 id="dev-title">Farm tools</h2><p id="dev-profile"></p></div>'+
         button('close','×')+'</div><div id="dev-options">'+
@@ -83688,6 +83872,9 @@ window.FarmDev=(()=>{
         button('jump','Go to order')+'</div><div class="dev-row">'+button('fill','Fill the order')+button('chapter','Second chapter')+'</div></section>'+
         '<section>'+button('unlock','<span><b>'+(f.unlockAll?'Back to my farm':'Unlock everything')+'</b><small>The test farm is separate.</small></span>','dev-primary')+
         button('reset','Reset DEV progress','dev-danger')+'</section></div>';
+/* WEB_DEV */
+      ads?.controls(button);
+/* END_WEB_DEV */
       showStatus();FarmText.paint(panel);panel.showModal();
       get('options').scrollTop=0;get('item').addEventListener('change',showStatus);
       ctrl('close').setAttribute('aria-label',FarmText.t('Close'));
@@ -83708,6 +83895,9 @@ window.FarmDev=(()=>{
       const f=game.G,m=f.market;
       log('event','dev',id);
       if(id==='close')return hide();
+/* WEB_DEV */
+      if(ads?.handle(id))return;
+/* END_WEB_DEV */
       if(id==='reset'){hide();game.click('reset');return;}
       if(id==='unlock'){hide();game.unlockAll(!f.unlockAll);commit();return;}
       if(id==='night'){hide();simulateNight();return;}
@@ -84018,7 +84208,7 @@ const growingMs=ms=>Math.max(1,Math.round(ms*ripeningRate));
 // лончера ключами market_…  Смысл — DESIGN.md, общие имена — CONTRACT.md.
 const MARKET=(()=>{
   const sec=v=>Math.round(1000*v),on=farmRC.config.get('market_enabled',1)===1;
-  return Object.freeze({
+  return /* WEB_DEV */(typeof window!=='undefined'&&window.FarmDevAds?.freezeMarket||/* END_WEB_DEV */Object.freeze/* WEB_DEV */)/* END_WEB_DEV */({
     ON:on,
     SAVE:on?'hushberry-market.v1':'hushberry-market.classic.v1',
     // Лавка
@@ -121264,6 +121454,12 @@ const FarmText=(()=>{
     "Enough for the mill":"На мельницу хватает",
     "Ready for the next step":"Пора за работу",
     "Farm news":"Новости фермы","Hushberry":"Хашберри",
+/* WEB_DEV */
+    "An ad will play here":"Здесь будет реклама","News now":"Новости сейчас",
+    "With bonus":"С бонусом","Ad only":"Просто ролик",
+    "This will replace the active bonus.":"Выпуск заменит текущий бонус.",
+    "Try the hens on the separate test farm.":"Проверим кур на отдельной тестовой ферме.",
+/* END_WEB_DEV */
     "Ad news":"Новости для рекламы","Watch news":"Смотреть",
     "Test offers":"Пробные награды","Test offers · On":"Пробные награды · вкл.","Test offers · Off":"Пробные награды · выкл.",
     "Try these orders and purchases on a temporary farm.":"Проверка заказов и покупок откроет временную ферму.",
@@ -124223,6 +124419,18 @@ const FarmNews=(()=>{
         void FarmHost.watchHarvest(offer);
     }
     return {timer,open,receive,due,suspend,read,sync,position,prepare,watch,testing,film,prepareSale,afterSale,land,
+/* WEB_DEV */
+      marketStory:id=>story(id,market),
+      // Only a panel preview may bypass the payout timer. Keep the clock
+      // for the next real sale intact, including the five-minute minimum.
+      previewMarket(f,id){
+        if(!market||!window.FarmDevAds?.provider()||issue||FarmHost.busy||FarmHost.paused||ui.open||document.hidden)return false;
+        if(!market.NEWS_BONUS){void FarmHost.broadcast();return true;}
+        if(!marketNews.includes(id)||!open(f,id))return false;
+        issue.manual=true;
+        return true;
+      },
+/* END_WEB_DEV */
       get visible(){return !!issue;},get preview(){return preview;},
       get enabled(){return CFG.NEWS&&(FarmHost.hasNews||preview);}};
   }
@@ -127276,6 +127484,10 @@ async function startFarm(){
     previousWorker=f.worker?.i??null;
   }
   function save(){
+/* WEB_DEV */
+    // The sample yard should never overwrite either of the two DEV saves.
+    if(practice&&newsExample){nextSave=0;return;}
+/* END_WEB_DEV */
     if(dev&&rootKey!==dev.saveKey(CFG.SAVE)){nextSave=0;return;}
     const at=Date.now();
     const ok=write(practice?tryKey:rootKey,{at,farm:farmSave(f),construction:projects.save(f),lastPlace:site,
@@ -127470,6 +127682,9 @@ async function startFarm(){
     data.town.cards=[];fillBoard(data);
     return data;
   }
+/* WEB_DEV */
+  let newsExample=false;
+/* END_WEB_DEV */
   function practiceMode(enabled=!practice){
     if(!FarmHost.debug)return false;
     enabled=!!enabled;
@@ -127483,6 +127698,11 @@ async function startFarm(){
       if(dev&&location.hash.startsWith('#unlock'))dev.returnToStart();
       f=recover(read(rootKey))||main;
     }
+/* WEB_DEV */
+    const example=practice&&window.FarmDevAds?.example;
+    newsExample=!!example;
+    if(example)f=example;
+/* END_WEB_DEV */
     previousWorker=f.worker?.i??null;lastDelivery=f.town?.deliveries||0;
     coach=coachFor(f);calibrate();visit('farm',true);save();
     const level=reputation(f).level;
